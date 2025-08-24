@@ -131,3 +131,21 @@ export const protectedProcedure = t.procedure
       },
     });
   });
+
+/** Admin-only (role === "ADMIN") procedure */
+export const adminProcedure = t.procedure
+  .use(timingMiddleware)
+  .use(({ ctx, next }) => {
+    const role = ctx.session?.user?.role;
+    if (!ctx.session?.user) {
+      throw new TRPCError({ code: "UNAUTHORIZED" });
+    }
+    if (role !== "ADMIN") {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Admin only" });
+    }
+    return next({
+      ctx: {
+        session: { ...ctx.session, user: ctx.session.user },
+      },
+    });
+  });

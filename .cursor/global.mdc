@@ -1,0 +1,42 @@
+# Senior Developer Guidelines
+
+## Must
+
+- always use bun not npm
+- always use client component for all components. (use `use client` directive)
+- always use promise for page.tsx params props.
+- use valid picsum.photos stock image for placeholder image
+
+## Library
+
+use following libraries for specific functionalities:
+
+1. `date-fns`: For efficient date and time handling.
+2. `ts-pattern`: For clean and type-safe branching logic.
+3. `@tanstack/react-query`: For server state management.
+4. `zustand`: For lightweight global state management.
+5. `react-use`: For commonly needed React hooks.
+6. `es-toolkit`: For robust utility functions.
+7. `lucide-react`: For customizable icons.
+8. `zod`: For schema validation and data integrity.
+9. `shadcn-ui`: For pre-built accessible UI components.
+10. `tailwindcss`: For utility-first CSS styling.
+11. `dizzle orm`: For a backend-as-a-service solution, postgresql.
+12. `react-hook-form`: For form validation and state management.
+
+## auth
+
+- always use better-auth
+- implement proper error handling for authentication failures
+- use loading states during authentication operations
+- provide clear user feedback for authentication errors
+- implement proper redirect handling after authentication
+- use proper TypeScript types for authentication data
+
+## Component Structure
+
+- separate authentication logic into utility functions
+- use proper form validation with react-hook-form
+- implement proper loading and error states
+- use consistent UI patterns from shadcn-ui
+- ensure accessibility with proper labels and ARIA attributes

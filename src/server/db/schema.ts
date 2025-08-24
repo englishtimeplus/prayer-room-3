@@ -1,5 +1,11 @@
 import { relations, sql } from "drizzle-orm";
-import { index, pgTableCreator, primaryKey } from "drizzle-orm/pg-core";
+import {
+  index,
+  pgTableCreator,
+  primaryKey,
+  foreignKey,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
 import { type AdapterAccount } from "next-auth/adapters";
 
 /**
@@ -15,10 +21,20 @@ export const posts = createTable(
   (d) => ({
     id: d.integer().primaryKey().generatedByDefaultAsIdentity(),
     name: d.varchar({ length: 256 }),
+    content: d.text().notNull().default(""),
+    backgroundType: d.varchar({ length: 16 }).notNull().default("solid"),
+    backgroundColor: d.varchar({ length: 255 }).notNull().default("bg-white"),
+    replySetting: d.varchar({ length: 64 }).notNull().default("everyone"),
     createdById: d
       .varchar({ length: 255 })
       .notNull()
       .references(() => users.id),
+    isRepost: d.boolean().notNull().default(false),
+    originalPostId: d.integer().references((): AnyPgColumn => posts.id),
+    likesCount: d.integer().notNull().default(0),
+    commentsCount: d.integer().notNull().default(0),
+    repostCount: d.integer().notNull().default(0),
+    shareCount: d.integer().notNull().default(0),
     createdAt: d
       .timestamp({ withTimezone: true })
       .default(sql`CURRENT_TIMESTAMP`)
@@ -28,8 +44,137 @@ export const posts = createTable(
   (t) => [
     index("created_by_idx").on(t.createdById),
     index("name_idx").on(t.name),
+    index("original_post_idx").on(t.originalPostId),
+    index("created_at_idx").on(t.createdAt),
   ],
 );
+
+export const postsRelations = relations(posts, ({ one }) => ({
+  createdBy: one(users, {
+    fields: [posts.createdById],
+    references: [users.id],
+  }),
+}));
+
+export const postImages = createTable(
+  "post_image",
+  (d) => ({
+    id: d.integer().primaryKey().generatedByDefaultAsIdentity(),
+    postId: d
+      .integer()
+      .notNull()
+      .references(() => posts.id),
+    url: d.text().notNull(),
+    sortOrder: d.integer().notNull().default(0),
+    createdAt: d
+      .timestamp({ withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  }),
+  (t) => [index("post_image_post_id_idx").on(t.postId)],
+);
+
+export const postImagesRelations = relations(postImages, ({ one }) => ({
+  post: one(posts, { fields: [postImages.postId], references: [posts.id] }),
+}));
+
+export const postLikes = createTable(
+  "post_like",
+  (d) => ({
+    postId: d
+      .integer()
+      .notNull()
+      .references(() => posts.id),
+    userId: d
+      .varchar({ length: 255 })
+      .notNull()
+      .references(() => users.id),
+    createdAt: d
+      .timestamp({ withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  }),
+  (t) => [
+    primaryKey({ columns: [t.postId, t.userId] }),
+    index("post_like_user_id_idx").on(t.userId),
+  ],
+);
+
+export const postLikesRelations = relations(postLikes, ({ one }) => ({
+  post: one(posts, { fields: [postLikes.postId], references: [posts.id] }),
+  user: one(users, { fields: [postLikes.userId], references: [users.id] }),
+}));
+
+export const comments = createTable(
+  "comment",
+  (d) => ({
+    id: d.integer().primaryKey().generatedByDefaultAsIdentity(),
+    content: d.text().notNull(),
+    postId: d
+      .integer()
+      .notNull()
+      .references(() => posts.id),
+    userId: d
+      .varchar({ length: 255 })
+      .notNull()
+      .references(() => users.id),
+    parentId: d.integer().references((): AnyPgColumn => comments.id),
+    likesCount: d.integer().notNull().default(0),
+    createdAt: d
+      .timestamp({ withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: d.timestamp({ withTimezone: true }).$onUpdate(() => new Date()),
+  }),
+  (t) => [
+    index("comment_post_id_idx").on(t.postId),
+    index("comment_user_id_idx").on(t.userId),
+    index("comment_parent_id_idx").on(t.parentId),
+  ],
+);
+
+export const commentsRelations = relations(comments, ({ one, many }) => ({
+  post: one(posts, { fields: [comments.postId], references: [posts.id] }),
+  user: one(users, { fields: [comments.userId], references: [users.id] }),
+  parent: one(comments, {
+    fields: [comments.parentId],
+    references: [comments.id],
+    relationName: "commentThread",
+  }),
+  replies: many(comments, { relationName: "commentThread" }),
+}));
+
+export const commentLikes = createTable(
+  "comment_like",
+  (d) => ({
+    commentId: d.integer().notNull(),
+    userId: d
+      .varchar({ length: 255 })
+      .notNull()
+      .references(() => users.id),
+    createdAt: d
+      .timestamp({ withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  }),
+  (t) => [
+    primaryKey({ columns: [t.commentId, t.userId] }),
+    foreignKey({
+      columns: [t.commentId],
+      foreignColumns: [comments.id],
+      name: "fk_comment_like_comment",
+    }),
+    index("comment_like_user_id_idx").on(t.userId),
+  ],
+);
+
+export const commentLikesRelations = relations(commentLikes, ({ one }) => ({
+  comment: one(comments, {
+    fields: [commentLikes.commentId],
+    references: [comments.id],
+  }),
+  user: one(users, { fields: [commentLikes.userId], references: [users.id] }),
+}));
 
 export const users = createTable("user", (d) => ({
   id: d
@@ -46,10 +191,13 @@ export const users = createTable("user", (d) => ({
     })
     .default(sql`CURRENT_TIMESTAMP`),
   image: d.varchar({ length: 255 }),
+  role: d.varchar({ length: 16 }).notNull().default("USER"),
+  passwordHash: d.text(),
 }));
 
 export const usersRelations = relations(users, ({ many }) => ({
   accounts: many(accounts),
+  posts: many(posts),
 }));
 
 export const accounts = createTable(
@@ -106,3 +254,38 @@ export const verificationTokens = createTable(
   }),
   (t) => [primaryKey({ columns: [t.identifier, t.token] })],
 );
+
+// Blog tables
+export const blogPosts = createTable(
+  "blog_post",
+  (d) => ({
+    id: d.integer().primaryKey().generatedByDefaultAsIdentity(),
+    title: d.varchar({ length: 256 }).notNull(),
+    slug: d.varchar({ length: 256 }).notNull(),
+    content: d.text().notNull().default(""),
+    coverImageUrl: d.text(),
+    keywords: d.varchar({ length: 512 }),
+    status: d.varchar({ length: 16 }).notNull().default("draft"),
+    createdById: d
+      .varchar({ length: 255 })
+      .notNull()
+      .references(() => users.id),
+    createdAt: d
+      .timestamp({ withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: d.timestamp({ withTimezone: true }).$onUpdate(() => new Date()),
+  }),
+  (t) => [
+    index("blog_post_slug_idx").on(t.slug),
+    index("blog_post_created_by_id_idx").on(t.createdById),
+    index("blog_post_created_at_idx").on(t.createdAt),
+  ],
+);
+
+export const blogPostsRelations = relations(blogPosts, ({ one }) => ({
+  createdBy: one(users, {
+    fields: [blogPosts.createdById],
+    references: [users.id],
+  }),
+}));

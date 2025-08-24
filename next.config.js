@@ -3,8 +3,26 @@
  * for Docker builds.
  */
 import "./src/env.js";
+import createMDX from "@next/mdx";
 
 /** @type {import("next").NextConfig} */
-const config = {};
+const nextConfig = {
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
+  images: {
+    remotePatterns: [
+      {
+        hostname: '**',
+      },
+    ],
+  },
+  pageExtensions: ["js", "jsx", "ts", "tsx", "mdx"],
+  experimental: {
+    mdxRs: true,
+  },
+};
 
-export default config;
+const withMDX = createMDX();
+// Merge MDX config with Next.js config
+export default withMDX(nextConfig);

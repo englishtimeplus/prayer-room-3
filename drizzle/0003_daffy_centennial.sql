@@ -1,0 +1,1 @@
+ALTER TABLE "prayer-room-3_user" ADD COLUMN "passwordHash" text;

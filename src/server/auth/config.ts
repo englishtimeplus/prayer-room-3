@@ -1,6 +1,11 @@
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { type DefaultSession, type NextAuthConfig } from "next-auth";
-import DiscordProvider from "next-auth/providers/discord";
+import Google from "next-auth/providers/google";
+import Credentials from "next-auth/providers/credentials";
+import * as bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { env } from "@/env";
 
 import { db } from "@/server/db";
 import {
@@ -21,7 +26,7 @@ declare module "next-auth" {
     user: {
       id: string;
       // ...other properties
-      // role: UserRole;
+      role?: string;
     } & DefaultSession["user"];
   }
 
@@ -38,17 +43,64 @@ declare module "next-auth" {
  */
 export const authConfig = {
   providers: [
-    DiscordProvider,
-    /**
-     * ...add more providers here.
-     *
-     * Most other providers require a bit more work than the Discord provider. For example, the
-     * GitHub provider requires you to add the `refresh_token_expires_in` field to the Account
-     * model. Refer to the NextAuth.js docs for the provider you want to use. Example:
-     *
-     * @see https://next-auth.js.org/providers/github
-     */
+    Google({
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+    }),
+    Credentials({
+      name: "Credentials",
+      credentials: {
+        email: { label: "Email", type: "text" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials, _request) {
+        const CredentialsSchema = z.object({
+          email: z.string().email(),
+          password: z.string().min(1),
+        });
+
+        const parsed = CredentialsSchema.safeParse(credentials);
+        if (!parsed.success) return null;
+
+        const { email, password } = parsed.data;
+
+        const user = await db.query.users.findFirst({
+          where: eq(users.email, email),
+          columns: {
+            id: true,
+            name: true,
+            email: true,
+            passwordHash: true,
+            role: true,
+          },
+        });
+
+        if (!user || typeof user.passwordHash !== "string") return null;
+        const passwordHash = String(user.passwordHash);
+        const isValid = await bcrypt.compare(password, passwordHash);
+        if (!isValid) return null;
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        } as unknown as {
+          id: string;
+          name?: string | null;
+          email?: string | null;
+        };
+      },
+    }),
   ],
+  session: {
+    strategy: "jwt",
+  },
+  pages: {
+    signIn: "/login",
+  },
+
+  secret: env.AUTH_SECRET,
   adapter: DrizzleAdapter(db, {
     usersTable: users,
     accountsTable: accounts,
@@ -56,11 +108,29 @@ export const authConfig = {
     verificationTokensTable: verificationTokens,
   }),
   callbacks: {
-    session: ({ session, user }) => ({
+    async jwt({ token, user }) {
+      if (user) {
+        // Persist role into the token if available, otherwise fetch from DB
+        const maybeRole = (user as unknown as { role?: string } | null)?.role;
+        if (maybeRole) {
+          (token as Record<string, unknown>).role = maybeRole;
+        } else if (user.id) {
+          const dbUser = await db.query.users.findFirst({
+            where: eq(users.id, user.id),
+            columns: { role: true },
+          });
+          if (dbUser?.role)
+            (token as Record<string, unknown>).role = dbUser.role;
+        }
+      }
+      return token;
+    },
+    session: ({ session, token }) => ({
       ...session,
       user: {
         ...session.user,
-        id: user.id,
+        id: token.sub ?? "",
+        role: (token as unknown as { role?: string } | null)?.role,
       },
     }),
   },

@@ -5,7 +5,7 @@ import {
   protectedProcedure,
   publicProcedure,
 } from "@/server/api/trpc";
-import { posts } from "@/server/db/schema";
+import { posts, postImages } from "@/server/db/schema";
 
 export const postRouter = createTRPCRouter({
   hello: publicProcedure
@@ -31,6 +31,53 @@ export const postRouter = createTRPCRouter({
     });
 
     return post ?? null;
+  }),
+
+  getAll: publicProcedure.query(async ({ ctx }) => {
+    const allPosts = await ctx.db.query.posts.findMany({
+      orderBy: (posts, { desc }) => [desc(posts.createdAt)],
+      with: {
+        createdBy: {
+          columns: {
+            name: true,
+            image: true,
+          },
+        },
+      },
+    });
+
+    return allPosts;
+  }),
+
+  getPostsWithDetails: publicProcedure.query(async ({ ctx }) => {
+    const allPosts = await ctx.db.query.posts.findMany({
+      orderBy: (posts, { desc }) => [desc(posts.createdAt)],
+      with: {
+        createdBy: {
+          columns: {
+            name: true,
+            image: true,
+          },
+        },
+      },
+    });
+
+    // Get images for each post
+    const postsWithImages = await Promise.all(
+      allPosts.map(async (post) => {
+        const images = await ctx.db.query.postImages.findMany({
+          where: (postImages, { eq }) => eq(postImages.postId, post.id),
+          orderBy: (postImages, { asc }) => [asc(postImages.sortOrder)],
+        });
+
+        return {
+          ...post,
+          images: images.map((img) => img.url),
+        };
+      }),
+    );
+
+    return postsWithImages;
   }),
 
   getSecretMessage: protectedProcedure.query(() => {
